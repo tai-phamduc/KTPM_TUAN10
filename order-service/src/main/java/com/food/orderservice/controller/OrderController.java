@@ -21,21 +21,17 @@ public class OrderController {
     private OrderRepository orderRepository;
 
     @Autowired
-    private RestTemplate restTemplate;
-
-    private static final String USER_SERVICE_URL = "http://localhost:8081/users/";
-    private static final String FOOD_SERVICE_URL = "http://localhost:8082/foods/";
+    private OrderService orderService;
 
     @PostMapping
     public ResponseEntity<Order> createOrder(@RequestBody Map<String, Object> payload) {
         Long userId = Long.valueOf(payload.get("userId").toString());
         List<Map<String, Object>> itemsList = (List<Map<String, Object>>) payload.get("items");
 
-        // 1. Validate User
-        try {
-            restTemplate.getForEntity(USER_SERVICE_URL + userId, Object.class);
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().build(); // User not found
+        // 1. Validate User via Service (with Circuit Breaker)
+        Map<String, Object> user = orderService.validateUser(userId);
+        if (user == null) {
+            return ResponseEntity.badRequest().build(); // User not found or service down
         }
 
         Order order = new Order();
@@ -50,8 +46,8 @@ public class OrderController {
             Long foodId = Long.valueOf(itemMap.get("foodId").toString());
             int quantity = Integer.parseInt(itemMap.get("quantity").toString());
 
-            // 2. Get Food Info
-            Map<String, Object> food = restTemplate.getForObject(FOOD_SERVICE_URL + foodId, Map.class);
+            // 2. Get Food Info via Service (with Circuit Breaker)
+            Map<String, Object> food = orderService.getFoodById(foodId);
             if (food == null) continue;
 
             OrderItem item = new OrderItem();
